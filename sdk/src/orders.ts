@@ -131,8 +131,8 @@ export const poolKeyFelts = (r: PoolRoute): string[] => ekuboPoolKey({ coin: r.c
  * - On the curve: an exact approval of what it offers, then buy(gross, min_out, deadline) or sell(tokens, min_paid,
  *   deadline) on the curve at `target`. With `graduate`, for a buy known to take the curve's last tokens (its network
  *   fee estimated with graduation), buy_and_graduate instead: the same buy, which also graduates the coin. A plain buy
- *   never graduates, so one that ends up the last only because others bought first still fits its fee (contract v2,
- *   review d2684e0 R3); Hokori's graduation service then graduates the coin.
+ *   never graduates, so one that ends up the last only because others bought first still fits its fee
+ *   (contract v2); Hokori's graduation service then graduates the coin.
  * - In the pool (contract v2): the locker's check_deadline(deadline) first (Ekubo's Router has no deadline, so a trade
  *   that reaches the chain late reverts whole), then the input sent to the Router, swap(route, exact input),
  *   clear_minimum(output, min) (it refuses less than the minimum), and clear(input) (anything not taken comes back).

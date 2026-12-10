@@ -8,7 +8,7 @@
  * - a limit buy spends X for at least `min_out = ceil(X / P)` tokens, so its average price is never above P;
  * - a sell (take-profit, or a stop's floor) of N tokens receives at least `min_paid = ceil(N × P)`, so its average price
  *   is never below P;
- * - the fill fee (the keeper's gas, plan B5) is separate: on a buy it is paid on top of X; on a sell it comes out of
+ * - the fill fee (the keeper's gas) is separate: on a buy it is paid on top of X; on a sell it comes out of
  *   the proceeds, so the trader's net is at least `min_paid − fill fee`, which the form shows.
  *
  * Every rounding is in the trader's favour by at most one base unit, and the tests hold both bounds: the minimum

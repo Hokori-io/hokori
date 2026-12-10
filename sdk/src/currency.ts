@@ -52,8 +52,8 @@ export async function readCurrency(p: Caller, address: string): Promise<Currency
 }
 
 /** A currency as published (market.json's factory settings), or null when malformed. A known token (STRK, ZEC) must be
- *  published exactly as it is: its own symbol and decimals; and a known symbol on any other token is refused (review
- *  2026-11-01 C1/C2 R1: ZEC published with 18 decimals made an amount typed as 0.0000000001 ZEC quote one whole ZEC,
+ *  published exactly as it is: its own symbol and decimals; and a known symbol on any other token is refused
+ *  (ZEC published with 18 decimals made an amount typed as 0.0000000001 ZEC quote one whole ZEC,
  *  and a forged "ZEC" symbol could select ZEC's dollar price for another token). */
 export function currencyFromJson(v: unknown): Currency | null {
   const c = v as Partial<Currency> | null;

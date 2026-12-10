@@ -17,10 +17,10 @@
 /// price (never below it) with that liquidity locked forever; spare reserve tokens are burned.
 ///
 /// Graduating costs about three times the gas of a buy, and a wallet caps a transaction's gas near its own
-/// estimate. So a buy graduates only when its caller asks (review d2684e0 R3), and only as the last
+/// estimate. So a buy graduates only when its caller asks, and only as the last
 /// buy: `buy_and_graduate` must take the curve's last tokens, or it reverts ("curve: not the last buy"); it then
 /// graduates in the same call (all or nothing). So it can never be estimated as a cheap buy and execute the
-/// graduation (review b37a86c R1): an estimate made when it wouldn't close the curve fails. A plain `buy` never
+/// graduation: an estimate made when it wouldn't close the curve fails. A plain `buy` never
 /// graduates: one that ends up taking the last tokens, because others bought first, still succeeds within its own
 /// gas and just closes the curve. Hokori's graduation service then calls the public `graduate` within seconds, at
 /// Hokori's cost, and anyone else may too. While closed and not yet graduated, the curve takes no trades.
@@ -230,7 +230,7 @@ pub mod BondingCurve {
             if sold == self.params.read().curve_tokens {
                 self.open.write(false);
             }
-            // buy_and_graduate is only for the last buy (review b37a86c R1).
+            // buy_and_graduate is only for the last buy.
             assert(!graduate || !self.open.read(), 'curve: not the last buy');
             // Only what the trade costs is pulled; the buyer's remaining allowance is untouched.
             assert(

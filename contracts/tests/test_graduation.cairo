@@ -184,7 +184,8 @@ fn opens_at_the_curves_price_with_locked_liquidity(core: felt252, router: felt25
     assert!(!cp.after_initialize_pool && !cp.before_swap && !cp.after_swap && !cp.after_update_position);
     assert!(!cp.before_collect_fees && !cp.after_collect_fees);
     // Ekubo's indexer marks an extension routable when (call_points & 96) == 0, with before_swap 64 and after_swap 32
-    // (EkuboProtocol/indexer, migrations/00129 and src/starknet/core.ts). This one encodes as 1 + 16 = 17.
+    // (https://github.com/EkuboProtocol/indexer/blob/main/src/starknet/core.ts, and the indexer's migration 00129).
+    // This one encodes as 1 + 16 = 17.
     let encoded: u32 = (if cp.before_initialize_pool { 1 } else { 0 }) + (if cp.after_initialize_pool { 128 } else { 0 })
         + (if cp.before_swap { 64 } else { 0 }) + (if cp.after_swap { 32 } else { 0 })
         + (if cp.before_update_position { 16 } else { 0 }) + (if cp.after_update_position { 8 } else { 0 })

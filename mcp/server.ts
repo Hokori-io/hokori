@@ -25,7 +25,7 @@ import { hokoriTools, type Tool, usdFromService } from "./tools.ts";
 /** The protocol versions this server speaks, newest first; a client asking for one of them gets it. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /** This server's version, as initialize reports it: the package's (test/protocol.test.ts holds them equal). */
-export const SERVER_VERSION = "0.1.2";
+export const SERVER_VERSION = "0.2.0";
 const RPC_DEFAULT: Record<NetworkName, string> = { sepolia: "https://starknet-sepolia-rpc.publicnode.com", mainnet: "https://starknet-rpc.publicnode.com" };
 
 type Message = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: Record<string, unknown> };

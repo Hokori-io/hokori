@@ -12,7 +12,7 @@
  */
 import {
   STRKBTC_MAINNET, STRK_CURRENCY, ZEC_MAINNET, accountCurrency, coinStats, ekuboPrice, ekuboReserves, formatUnits, parseUnits, priceScale, quoteProblem, PublishedHidden,
-  type CoinOnChain, type Currency, type HokoriClient, type MarketState, type TradeQuote, attributionOf, hasTrader,
+  type CoinOnChain, type Currency, type HokoriClient, type MarketState, type Trade, type TradeQuote, attributionOf, hasTrader,
 } from "@hokoridotio/sdk";
 
 type Json = Record<string, unknown>;
@@ -26,6 +26,12 @@ const isZec = (c: { address: string }) => BigInt(c.address) === BigInt(ZEC_MAINN
 const isStrkBtc = (c: { address: string }) => BigInt(c.address) === BigInt(STRKBTC_MAINNET.address);
 /** An amount of currency `c` from base units: STRK as before (six decimals shown), any other with all of its own. */
 const money = (v: bigint, c: Currency) => (c.decimals === 18 ? units(v) : formatUnits(v, c.decimals, c.decimals));
+/** An amount in full, only its trailing zeros trimmed, for what a quote and its calls carry: never rounded
+ *  (a buy of 1.0000009 STRK showed as 1.000000 STRK, and its minimum likewise). */
+const exact = (v: bigint, decimals: number) => {
+  const s = formatUnits(v, decimals, decimals);
+  return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
+};
 /** A coin's currency: its own (the SDK reads it from the coin's factory), STRK when none is named. */
 const currencyOf = (c: { currency?: Currency } | { params?: { currency?: Currency } }) =>
   ("currency" in c && c.currency) || ("params" in c && c.params?.currency) || STRK_CURRENCY;
@@ -58,14 +64,15 @@ function spot(c: CoinOnChain): number {
   if (c.state.graduated && c.pool) { const p = ekuboPrice(c.pool.sqrtRatio, c.pool.coinIsToken0); return Number(p.num) / Number(p.den) * scale; }
   return Number(c.state.q) / Number(c.state.t) * scale;
 }
-/** An amount of the trade's currency side or its tokens, labelled. */
-const sideText = (v: bigint, isCurrency: boolean, c: Currency) => (isCurrency ? `${money(v, c)} ${c.symbol}` : `${units(v)} tokens`);
+/** An amount of the trade's currency side or its tokens, labelled, in full: a quote's and its calls' amounts are shown
+ *  exactly as the transaction would carry them. */
+const sideText = (v: bigint, isCurrency: boolean, c: Currency) => (isCurrency ? `${exact(v, c.decimals)} ${c.symbol}` : `${exact(v, 18)} tokens`);
 const quoteJson = (q: TradeQuote, c: Currency) => {
   const buy = q.side === "buy", scale = priceScale(c);
   return {
     venue: q.venue, side: q.side, currency: c.symbol,
     pay: sideText(q.pay, buy, c),
-    ...(q.refund > 0n ? { spends: `${money(q.spend, c)} ${c.symbol} (the last buy on the curve: the rest isn't taken)` } : {}),
+    ...(q.refund > 0n ? { spends: `${sideText(q.spend, true, c)} (the last buy on the curve: the rest isn't taken)` } : {}),
     receive: sideText(q.receive, !buy, c),
     min_receive: sideText(q.minReceive, !buy, c),
     fee: sideText(q.fee, !q.feeInCoin, c),
@@ -137,7 +144,7 @@ export function hokoriTools(h: HokoriClient, o: { usd?: () => Promise<UsdPrices>
         const s = await marketNow(), now = Math.floor(Date.now() / 1000), q = String(a.query ?? "").trim().toLowerCase();
         const prices = await (o.usd?.() ?? Promise.resolve({} as UsdPrices));
         const rows = s.coins.map(c => {
-          // The coin's own factory's settings (several factories may be followed; review c2a1030 R4). Read from the
+          // The coin's own factory's settings (several factories may be followed). Read from the
           // chain without a market-data service, an older coin's pool history is partial: its market cap is then from
           // its pool's current price, and its volume and trade count are lower bounds (R5).
           const p = c.params ?? s.params!, cur = currencyOf(c), usd = usdOf(prices, cur);
@@ -225,7 +232,7 @@ export function hokoriTools(h: HokoriClient, o: { usd?: () => Promise<UsdPrices>
         const r = await h.prepareTrade(quote, token, { deadline });
         if ("problem" in r) throw new Error(r.problem);
         // What's shown is what the calls enforce: the most they spend and the least they accept come from the prepared
-        // order, not from the fresh quote, which is the expected outcome at zero slippage (review c2a1030 R3).
+        // order, not from the fresh quote, which is the expected outcome at zero slippage.
         const buy = r.order.side === "buy";
         return {
           quote: { ...quoteJson(r.fresh, cur), pay: sideText(r.order.amount, buy, cur), min_receive: sideText(r.order.minReceive, !buy, cur),
@@ -253,17 +260,44 @@ export function hokoriTools(h: HokoriClient, o: { usd?: () => Promise<UsdPrices>
     },
     {
       name: "recent_trades",
-      description: "The latest trades across Hokori's coins (or one coin's). Each has an attribution: 'account' (trader named), 'protected' (made from Starknet's privacy pool; trader null, not named on chain) or 'unknown' (trader null, not proven protected).",
+      description: "The latest trades across Hokori's coins, or, given a token, that coin's latest trades from its own history. Each has an attribution: 'account' (trader named), 'protected' (made from Starknet's privacy pool; trader null, not named on chain) or 'unknown' (trader null, not proven protected).",
       inputSchema: { type: "object", properties: { token: ADDRESS, limit: { type: "integer", minimum: 1, maximum: 50 } }, additionalProperties: false },
       async run(a) {
         const limit = int(a.limit, "limit", 1, 50, 16);
-        const only = a.token ? BigInt(address(a.token, "token")) : null, s = await marketNow();
-        return { note: `Symbols: ${CREATOR_NOTE}`, trades: s.recent.filter(r => only === null || BigInt(r.coin.token) === only).slice(0, limit).map(r => ({
+        const only = a.token ? address(a.token, "token") : null, s = await marketNow();
+        type Row = { coin: MarketState["coins"][number]; trade: MarketState["recent"][number]["trade"] | Trade };
+        const rows = (list: readonly Row[]) => list.slice(0, limit).map(r => ({
           token: r.coin.token, symbol: creatorText(r.coin.meta?.symbol || r.coin.symbol, 16), side: r.trade.side, venue: r.trade.venue, tokens: units(r.trade.tokens), ...tradeAmount(r.trade.currency, currencyOf(r.coin)),
           // A protected trade (sdk/src/protected.ts) names no trader: it was made from Starknet's privacy pool; an
           // "unknown" one (an adapter's trade without its proving record) names none either, and isn't called protected.
           trader: hasTrader(r.trade) ? r.trade.trader : null, attribution: attributionOf(r.trade),
-          time: new Date(r.trade.time * 1000).toISOString(), tx: r.trade.tx })) };
+          time: new Date(r.trade.time * 1000).toISOString(), tx: r.trade.tx }));
+        const note = `Symbols: ${CREATOR_NOTE}`;
+        if (only === null) return { note, trades: rows(s.recent) };
+        // One coin's come from its own history, not from the market's latest 16 across every coin, which can hold none
+        // of a coin's trades (ZDOG showed 0 of its 2 trades, VQCL 4 of 24): the market-data service's
+        // file for the coin (its latest 50) when there is a service, or else the trades the market store read from
+        // the chain.
+        const coin = s.coins.find(c => BigInt(c.token) === BigInt(only));
+        if (!coin) {
+          const stub = await hidden(only);
+          return stub ? { token: only, hidden: true, note: stub.message } : { note, trades: [], coverage: "not one of the Hokori coins read on this network" };
+        }
+        let feed: ReturnType<HokoriClient["coinData"]> | null = null;
+        try { feed = h.coinData(coin.token); } catch { /* no market-data service: the market store read the chain */ }
+        if (feed) {
+          try { await feed.update(0); }
+          catch (e) { if (e instanceof PublishedHidden) return { token: coin.token, hidden: true, note: e.message }; throw e; }
+        }
+        // Both sources hold the coin's trades in the order they happened, oldest first. Newest first by block and time,
+        // and within one block (one time) by that recorded order, later first: two trades in the same block keep
+        // their order, so the latest is the one that came last (`limit: 1` returned the earlier).
+        const own: readonly Row["trade"][] = feed ? feed.trades : coin.trades;
+        const newest = own.map((trade, at) => ({ trade, at }))
+          .sort((x, y) => y.trade.block - x.trade.block || y.trade.time - x.trade.time || y.at - x.at)
+          .map(({ trade }) => ({ coin, trade }));
+        return { note, trades: rows(newest),
+          ...(!feed && coin.historyPartial ? { history: "partial: only the coin's recent pool trades were read from the chain" } : {}) };
       },
     },
     {

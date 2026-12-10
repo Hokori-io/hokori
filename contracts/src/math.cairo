@@ -1,5 +1,5 @@
 //! Integer arithmetic shared by the sale and pool contracts. Every rounding favors the reserves, never the
-//! trader, and matches the reference model (`quantum-launchpad/sim/qlp.py`); the vector tests check it, and
+//! trader, and matches the reference model the test vectors were generated from; the vector tests check it, and
 //! independent invariant tests check the properties directly. All operations are checked: an overflow reverts
 //! rather than wrapping.
 

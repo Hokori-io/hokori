@@ -49,7 +49,7 @@ test("coin creators' text comes back capped, without control characters, and lab
   assert.deepEqual(one.creator_text.links, { website: "https://ok.example" }, "only https links");
 });
 
-test("review c2a1030 R4/R5: a coin is priced with its own factory's settings; partial pool history is said, and priced from the pool", async () => {
+test("a coin is priced with its own factory's settings; partial pool history is said, and priced from the pool", async () => {
   const now = Math.floor(Date.now() / 1000);
   const trade = (priceAfter: number) => ({ time: now - 60, block: 5, tx: "0x1", venue: "curve" as const, side: "buy" as const, trader: "0x7a", tokens: 1n, currency: 1n, priceAfter });
   const older = { ...coin(3, "Older"), stats: undefined, trades: [trade(3)], t: 600n, params: { startPrice: 1, supply: 100, t0: 1_000n, curveTokens: 800n } };
@@ -65,7 +65,7 @@ test("review c2a1030 R4/R5: a coin is priced with its own factory's settings; pa
   assert.match(list.coverage, /1 coin/);
 });
 
-test("review c2a1030 R3: prepare_trade shows what the calls enforce, the order's spend and minimum, not the fresh quote's", async () => {
+test("prepare_trade shows what the calls enforce, the order's spend and minimum, not the fresh quote's", async () => {
   const ONE = 10n ** 18n;
   const quote = { venue: "curve", side: "buy", pay: ONE, spend: ONE, refund: 0n, receive: 100n * ONE, fee: ONE / 100n, feeInCoin: false, minReceive: 99n * ONE,
     priceBefore: 1, priceAfter: 1.01, impactPpm: 10_000, buyFeeBps: 90n, token: "0x1" };
@@ -98,4 +98,77 @@ test("a coin the market-data service hides is answered with its note alone; with
   assert.equal(r.hidden, true); assert.match(r.note ?? "", /isn't shown/); assert.equal(r.creator_text, undefined, "nothing else about it");
   const plain = await tool(c.h, "get_coin").run({ token: "0x1" }) as { hidden?: boolean; creator_text: unknown };
   assert.equal(plain.hidden, undefined); assert.ok(plain.creator_text);
+});
+
+// Recent_trades for one coin filtered the market's latest 16 trades across every coin, so a coin
+// whose trades weren't among them showed none (ZDOG: 0 of its 2; VQCL: 4 of 24).
+const trade = (block: number, side: "buy" | "sell" = "buy") =>
+  ({ time: 1_700_000_000 + block, block, tx: `0x${block.toString(16)}`, venue: "curve", side, trader: "0xabc", tokens: 10n ** 18n, currency: 10n ** 18n, priceAfter: 1 });
+function busyMarket(quietTrades: ReturnType<typeof trade>[]) {
+  const busy = coin(1, "Busy"), quiet = { ...coin(2, "Quiet"), trades: quietTrades };
+  // The market's latest 16 are all the busy coin's, newer than any of the quiet coin's.
+  const recent = Array.from({ length: 16 }, (_, i) => ({ coin: busy, trade: trade(1_000 - i) }));
+  return { busy, quiet, store: { poll: async () => {}, getState: () => ({ ready: true, error: null, params: PARAMS, coins: [busy, quiet], recent }) } };
+}
+type Trades = { trades: { token: string; tx: string; side: string }[]; hidden?: boolean; coverage?: string };
+
+test("one coin's trades come from its own history, newest first, not from the market's latest 16", async () => {
+  // Without a market-data service: the trades the market store read from the chain.
+  const m = busyMarket([trade(10), trade(12, "sell"), trade(11)]);
+  const chain = await tool({ market: () => m.store } as never, "recent_trades").run({ token: m.quiet.token }) as Trades;
+  assert.deepEqual(chain.trades.map(t => t.tx), ["0xc", "0xb", "0xa"], "all three, newest first");
+  assert.ok(chain.trades.every(t => t.token === m.quiet.token));
+  // With a service: the coin's own published file (here 24 trades, as VQCL had), whatever the market's latest are.
+  const published = Array.from({ length: 24 }, (_, i) => trade(100 + i));
+  const asked: string[] = [];
+  const withService = { market: () => busyMarket([]).store, coinData: (t: string) => { asked.push(t); return { update: async () => true, trades: published }; } } as never;
+  const all = await tool(withService, "recent_trades").run({ token: m.quiet.token, limit: 50 }) as Trades;
+  assert.equal(all.trades.length, 24, "every one of its 24");
+  assert.equal(all.trades[0].tx, "0x7b", "the newest first");
+  assert.deepEqual(asked, [m.quiet.token]);
+  const few = await tool(withService, "recent_trades").run({ token: m.quiet.token, limit: 5 }) as Trades;
+  assert.deepEqual(few.trades.map(t => t.tx), ["0x7b", "0x7a", "0x79", "0x78", "0x77"], "the limit applies after");
+  // The market-wide list is unchanged: the latest 16 across coins.
+  const market = await tool({ market: () => m.store } as never, "recent_trades").run({}) as Trades;
+  assert.equal(market.trades.length, 16); assert.ok(market.trades.every(t => t.token === m.busy.token));
+  // A hidden coin is answered with its note; an unknown one says so rather than claiming no trades.
+  const hiddenOne = { market: () => busyMarket([]).store, coinData: () => ({ update: async () => { throw new PublishedHidden("This coin isn't shown on Hokori."); } }) } as never;
+  const h1 = await tool(hiddenOne, "recent_trades").run({ token: m.quiet.token }) as Trades;
+  assert.equal(h1.hidden, true); assert.equal(h1.trades, undefined);
+  const unknown = await tool({ market: () => m.store } as never, "recent_trades").run({ token: "0x99" }) as Trades;
+  assert.deepEqual(unknown.trades, []); assert.match(unknown.coverage ?? "", /not one of the Hokori coins/);
+});
+
+test("two trades in one block (one time): the later one, as recorded, is the latest", async () => {
+  // Same block, same time; the history records the buy, then the sell.
+  const first = { ...trade(50), tx: "0xfirst" }, second = { ...trade(50, "sell"), tx: "0xsecond" }, before = { ...trade(49), tx: "0xbefore" };
+  const m = busyMarket([before, first, second]);
+  const chain = await tool({ market: () => m.store } as never, "recent_trades").run({ token: m.quiet.token, limit: 1 }) as Trades;
+  assert.deepEqual(chain.trades.map(t => t.tx), ["0xsecond"], "from the chain: the second of the block");
+  const all = await tool({ market: () => m.store } as never, "recent_trades").run({ token: m.quiet.token }) as Trades;
+  assert.deepEqual(all.trades.map(t => t.tx), ["0xsecond", "0xfirst", "0xbefore"]);
+  const withService = { market: () => busyMarket([]).store, coinData: () => ({ update: async () => true, trades: [before, first, second] }) } as never;
+  const published = await tool(withService, "recent_trades").run({ token: m.quiet.token, limit: 1 }) as Trades;
+  assert.deepEqual(published.trades.map(t => [t.tx, t.side]), [["0xsecond", "sell"]], "from the service's file: the same");
+});
+
+test("what prepare_trade and quote_trade show is the full amount, never rounded to six decimals", async () => {
+  const pay = 1_000_000_900_000_000_000n, min = 98n * 10n ** 18n + 1n;   // 1.0000009 STRK; 98.000000000000000001 tokens
+  const quote = { venue: "curve", side: "buy", pay, spend: pay, refund: 0n, receive: 99n * 10n ** 18n, fee: 9_000_008_100_000_000n, feeInCoin: false, minReceive: min,
+    priceBefore: 1, priceAfter: 1.01, impactPpm: 10_000, buyFeeBps: 90n, token: "0x1" };
+  const h = {
+    coin: async () => ({ token: "0x1", params: { fee_bps: 90n }, buyFeeBps: 90n }),
+    quote: () => quote,
+    prepareTrade: async () => ({ calls: [{ contractAddress: "0x2", entrypoint: "buy", calldata: [] }], order: { venue: "curve", side: "buy", amount: pay, minReceive: min },
+      fresh: quote, graduates: false, coin: {}, deadline: 0 }),
+  } as never;
+  type Shown = { quote: { pay: string; min_receive: string; receive: string; fee: string }; enforced: { pay_base_units: string; min_receive_base_units: string } };
+  const r = await tool(h, "prepare_trade").run({ token: "0x1", side: "buy", amount: "1.0000009" }) as Shown;
+  assert.equal(r.quote.pay, "1.0000009 STRK");
+  assert.equal(r.quote.min_receive, "98.000000000000000001 tokens");
+  assert.equal(r.quote.receive, "99 tokens", "trailing zeros trimmed");
+  assert.equal(r.quote.fee, "0.0090000081 STRK");
+  assert.equal(r.enforced.pay_base_units, String(pay)); assert.equal(r.enforced.min_receive_base_units, String(min));
+  const q = await tool(h, "quote_trade").run({ token: "0x1", side: "buy", amount: "1.0000009" }) as Shown["quote"];
+  assert.equal(q.pay, "1.0000009 STRK"); assert.equal(q.min_receive, "98.000000000000000001 tokens");
 });

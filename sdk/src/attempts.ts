@@ -3,7 +3,7 @@
  * browser's localStorage by default, or any store with its three methods) so that a lost wallet reply, a stopped wait,
  * a slow confirmation or a reload never turns into a second trade: while an attempt is unsettled, nothing new is sent
  * for that coin.
- * It settles only on proof (review 5325953, N1/N2):
+ * It settles only on proof:
  *   - its own transaction is accepted: it traded, or it reverted and nothing traded. Without a hash from the wallet,
  *     the transaction is found by its content, never by resemblance: events only point at candidates, and a
  *     candidate is this attempt only if it was sent from this account, at or after the nonce it had before the

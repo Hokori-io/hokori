@@ -1,4 +1,4 @@
-// Trades routed through the TradeAdapter (src/routed.ts; plan B10): each adapter record credits the account it names
+// Trades routed through the TradeAdapter (src/routed.ts): each adapter record credits the account it names
 // with the trade events it matches by amounts in the same transaction: a curve buy or sell (the curve names the adapter),
 // a pool trade (whoever sent it: the account or the order keeper), and a buy that crossed graduation (its curve buy and
 // pool swap together), all by exact amounts (the adapter records the pool's own figures), so a record never claims a

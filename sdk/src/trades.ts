@@ -36,7 +36,7 @@ export const EVENT = {
 } as const;
 /** A page that reads the chain itself (no market-data service) reads a graduated coin's pool trades over only this many
  *  recent blocks: Core's Swapped event can't be filtered by pool, so a read covers every Ekubo swap on Starknet. Such a
- *  page says its pool history is partial, and doesn't show figures that need all of it (review b37a86c R5). The
+ *  page says its pool history is partial, and doesn't show figures that need all of it. The
  *  service, and its verifier, read the whole history. */
 export const POOL_FALLBACK_BLOCKS = 5_000;
 /** Block ranges a whole-history read of Core's swaps is split into, so no single read grows too large. */
@@ -76,7 +76,8 @@ export function tradeFrom(e: { keys: string[]; data: string[]; block_number?: nu
 /** Core's Swapped data: locker; pool_key (token0, token1, fee, tick_spacing, extension); params (amount { mag, sign },
  *  is_token1, sqrt_ratio_limit { low, high }, skip_ahead); delta (amount0 { mag, sign }, amount1 { mag, sign });
  *  sqrt_ratio_after { low, high }; tick_after { mag, sign }; liquidity_after. As Ekubo's own indexer parses it
- *  (EkuboProtocol/indexer src/starknet/core.ts), and checked against Core on Sepolia and mainnet forks. */
+ *  (https://github.com/EkuboProtocol/indexer/blob/main/src/starknet/core.ts), and checked against Core on Sepolia
+ *  and mainnet forks. */
 export const SWAPPED_LENGTH = 21;
 /** The extension a Swapped event's pool names: a Hokori locker for a Hokori pool. */
 type EventLike = Pick<ChainEvent, "keys" | "data" | "from_address">;
@@ -196,7 +197,7 @@ export function createTradeLog(provider: EventSource & BlockSource & TxSource, c
   return {
     get trades() { return trades; },
     get lastBlock() { return lastBlock; },
-    /** Whether some of the coin's pool trades weren't read (review b37a86c R5): figures needing all of them can't be shown. */
+    /** Whether some of the coin's pool trades weren't read: figures needing all of them can't be shown. */
     get partial() { return partial; },
     /** Reads up to `head`. True if any trade was added. */
     async update(head: number): Promise<boolean> {

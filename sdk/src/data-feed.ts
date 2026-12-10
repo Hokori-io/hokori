@@ -10,6 +10,8 @@
  */
 import { currencyFromJson } from "./currency.ts";
 import type { MarketCoin, MarketParams, MarketState } from "./market-feed.ts";
+import type { CoinStats } from "./market-stats.ts";
+import type { CoinMeta } from "./metadata.ts";
 import type { Trade } from "./trades.ts";
 import { stateFromJson, type PublishedState } from "./coin-state.ts";
 import { holdersFromJson, type PublishedHolders } from "./holders.ts";
@@ -18,7 +20,7 @@ import { legacyAttribution } from "./protected.ts";
 import type { PrivacyAdapterRef } from "./networks.ts";
 
 export const STALE_MS = 60_000, FIRST_LOAD_STALE_MS = 300_000;
-/** A sealed history piece's name (indexer/history.ts). */
+/** A sealed history piece's name, as the market-data service writes it. */
 const PIECE = /^[0-9a-f]{16}$/;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -34,15 +36,49 @@ const paramsOf = (p: Json): MarketParams => {
   return { startPrice: p.startPrice, supply: p.supply, t0: BigInt(p.t0), curveTokens: BigInt(p.curveTokens), ...(currency ? { currency } : {}) };
 };
 const norm = (a: string) => "0x" + BigInt(a).toString(16);
-/** A published coin; `byFactory` (format 6) gives each coin its own factory's settings. */
-const coinOf = (c: Json, byFactory?: Json): MarketCoin => ({
-  token: c.token, curve: c.curve, creator: c.creator, index: c.index, name: c.name, symbol: c.symbol,
-  metadataUri: c.metadataUri, metadataSha256: BigInt(c.metadataSha256), devTokens: BigInt(c.devTokens), launchFee: BigInt(c.launchFee),
-  launchBlock: c.launchBlock, launchTime: c.launchTime, pool: c.pool, trades: [], meta: c.meta ?? null,
-  t: c.curveT === null ? null : BigInt(c.curveT), stats: c.stats, spark: c.spark,
-  ...(c.moderation === "pending" || c.moderation === "shown" ? { moderation: c.moderation } : {}),
-  ...(typeof c.factory === "string" ? { factory: norm(c.factory), ...(byFactory?.[norm(c.factory)] ? { params: paramsOf(byFactory[norm(c.factory)]) } : {}) } : {}),
-});
+const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const finiteOrNull = (x: unknown) => x === null || finite(x);
+const optional = (x: unknown, ok: (v: unknown) => boolean) => x === undefined || ok(x);
+const text = (x: unknown): x is string => typeof x === "string";
+/** A published coin's figures, as pages show them (a record without its trade count took the whole
+ *  coin list down when rendered): numbers where numbers are shown, or null when out of shape. */
+export function statsFromJson(s: unknown): CoinStats | null {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  const v = s as Json;
+  const ok = finite(v.mcap) && finite(v.ath) && finite(v.atl) && finite(v.volume24h) && Number.isSafeInteger(v.trades) && v.trades >= 0
+    && finiteOrNull(v.lastTrade) && finiteOrNull(v.change24h) && Array.isArray(v.volumeBars) && v.volumeBars.every(finite)
+    && optional(v.athAt, finiteOrNull) && optional(v.atlAt, finiteOrNull) && optional(v.partial, b => typeof b === "boolean");
+  return ok ? v as CoinStats : null;
+}
+/** A coin's metadata as the service publishes it (already checked against its hash), or null when out of shape: the
+ *  pages then show the coin's on-chain name and ticker and no picture, as before its metadata was read. */
+const metaOf = (m: unknown): CoinMeta | null => {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const v = m as Json;
+  const strings = (o: unknown) => o === undefined || (!!o && typeof o === "object" && !Array.isArray(o) && Object.values(o).every(text));
+  return text(v.name) && text(v.symbol) && optional(v.description, text) && (v.image === null || v.image === undefined || text(v.image)) && strings(v.links) && strings(v.payeeLabels)
+    ? v as CoinMeta : null;
+};
+/** A published coin; `byFactory` (format 6) gives each coin its own factory's settings. Null when a field the pages show
+ *  is out of shape: its address, creator, name or ticker not text, its launch time or block not a
+ *  number, or its figures (statsFromJson) or recent prices not as published. Such a coin is left out of the market
+ *  rather than taking the rest down, on a page's first read (its server's copy) and on every live read alike; metadata
+ *  out of shape is dropped instead (metaOf). A value that can't be read at all (an amount, a factory) still refuses the
+ *  whole update, as before. */
+const coinOf = (c: Json, byFactory?: Json): MarketCoin | null => {
+  if (!c || typeof c !== "object" || !text(c.token) || !text(c.creator) || !text(c.name) || !text(c.symbol) || !finite(c.launchTime) || !finite(c.launchBlock)) return null;
+  const stats = c.stats === undefined ? undefined : statsFromJson(c.stats);
+  if (stats === null) return null;
+  if (c.spark !== undefined && !(Array.isArray(c.spark) && c.spark.every(finite))) return null;
+  return {
+    token: c.token, curve: c.curve, creator: c.creator, index: c.index, name: c.name, symbol: c.symbol,
+    metadataUri: c.metadataUri, metadataSha256: BigInt(c.metadataSha256), devTokens: BigInt(c.devTokens), launchFee: BigInt(c.launchFee),
+    launchBlock: c.launchBlock, launchTime: c.launchTime, pool: c.pool, trades: [], meta: c.meta === undefined || c.meta === null ? null : metaOf(c.meta),
+    t: c.curveT === null ? null : BigInt(c.curveT), stats, spark: c.spark,
+    ...(c.moderation === "pending" || c.moderation === "shown" ? { moderation: c.moderation } : {}),
+    ...(typeof c.factory === "string" ? { factory: norm(c.factory), ...(byFactory?.[norm(c.factory)] ? { params: paramsOf(byFactory[norm(c.factory)]) } : {}) } : {}),
+  };
+};
 
 /**
  * How a reader matches the launchpads a market-data service follows.
@@ -92,8 +128,8 @@ export function followsCoin(c: { factory?: string }, o: FollowedFactories): bool
 }
 
 /** Tells fresh data from data that has stopped moving. A value that arrives already old (more than five minutes by
- *  this computer's clock) is delayed, and stays delayed on repeated reads until a newer value arrives (review 5325953,
- *  N7); otherwise a value that hasn't moved for a minute of reading is delayed. */
+ *  this computer's clock) is delayed, and stays delayed on repeated reads until a newer value arrives
+ * ; otherwise a value that hasn't moved for a minute of reading is delayed. */
 export function freshness(now: () => number = Date.now) {
   let last: number | null = null, seenAt = 0, arrivedOld = false;
   return (updatedAt: number): "fresh" | "delayed" => {
@@ -128,7 +164,7 @@ export const SAVE_MAX_CHARS = 2_000_000;
  *  browser's last copy (when it is for this service, network and factories, and under ten minutes old) is shown at
  *  once and the first read replaces it, so a refresh or a return visit never starts empty; the copy is refreshed at
  *  most every 30 seconds. The first read asks the browser's cache as normal, so it takes the response the page
- *  started early (`<link rel="preload" as="fetch">`, components/market/market-preload.tsx); later reads revalidate. */
+ *  started early (`<link rel="preload" as="fetch">` on hokori.io's market pages); later reads revalidate. */
 export function createDataFeed(o: { url: string; factory?: string; factories?: string[]; match?: FactoryMatch; chainId: string; fetcher?: typeof fetch; now?: () => number; cache?: MarketCache;
   hidden?: () => boolean; adapters?: readonly PrivacyAdapterRef[] }, { pollMs = 3_000 } = {}) {
   const fetcher = o.fetcher ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
@@ -138,7 +174,7 @@ export function createDataFeed(o: { url: string; factory?: string; factories?: s
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<MarketState>) => { state = { ...state, ...patch, revision: state.revision + 1 }; listeners.forEach(l => l()); };
   const show = (j: Json, error: string | null) => {
-    const coins = (j.coins as Json[]).map(c => coinOf(c, j.paramsByFactory)).filter(c => followsCoin(c, o)), byToken = new Map(coins.map(c => [c.token, c]));
+    const coins = (j.coins as Json[]).flatMap(c => { const coin = coinOf(c, j.paramsByFactory); return coin && followsCoin(coin, o) ? [coin] : []; }), byToken = new Map(coins.map(c => [c.token, c]));
     const recent = (j.recent as Json[]).flatMap(x => (byToken.has(x.token) ? [{ coin: byToken.get(x.token)!, trade: tradeOf(x.trade, o.adapters) }] : []));
     publish({ coins, recent,
       params: paramsOf(j.params), ready: true, updatedAt: j.updatedAt, error });
@@ -199,7 +235,12 @@ export function createDataFeed(o: { url: string; factory?: string; factories?: s
     if (j.updatedAt > state.updatedAt) {
       const byToken = new Map(state.coins.map(c => [c.token, c]));
       for (const token of j.gone as unknown[]) if (typeof token === "string") byToken.delete(token);
-      for (const row of j.changed as Json[]) { const c = coinOf(row, j.paramsByFactory); if (followsCoin(c, o)) byToken.set(c.token, c); }
+      // A changed row out of shape leaves the coin out, as a full read would (coinOf).
+      for (const row of j.changed as Json[]) {
+        const c = coinOf(row, j.paramsByFactory);
+        if (c && followsCoin(c, o)) byToken.set(c.token, c);
+        else if (!c && typeof row?.token === "string") byToken.delete(row.token);
+      }
       const recent = (j.recent as Json[]).flatMap(x => (byToken.has(x.token) ? [{ coin: byToken.get(x.token)!, trade: tradeOf(x.trade, o.adapters) }] : []));
       publish({ coins: [...byToken.values()], recent,
         params: paramsOf(j.params), ready: true, updatedAt: j.updatedAt, error });
@@ -209,7 +250,7 @@ export function createDataFeed(o: { url: string; factory?: string; factories?: s
   /** Between full reads (every LIVE_FULL_EVERY_MS) only market-live.json is read: a few kilobytes, whatever the
    *  number of coins. A service without it is read in full every time, as before. */
   async function poll() {
-    // A hidden tab reads nothing; the page calls poll() again when the tab is shown (lib/page-visibility.ts).
+    // A hidden tab reads nothing; the page calls poll() again when the tab is shown.
     if (polling || o.hidden?.()) return;
     polling = true;
     try {
@@ -252,6 +293,51 @@ export class NotPublished extends PublishedUnavailable {}
  *  message. Not a PublishedUnavailable: nothing to wait for, and the chain isn't read instead. */
 export class PublishedHidden extends Error {}
 
+/** Who reads a coin's file: its token, the reader's network and the factories it follows. */
+export type CoinFileReader = { token: string; factory?: string; factories?: string[]; match?: FactoryMatch; chainId?: string };
+
+/** A published file (status.json or a coin's own) for the reader's network and factories, or PublishedUnavailable. */
+export function checkServiceFile(j: Json, o: Omit<CoinFileReader, "token">): void {
+  if (!acceptsFactories(j, o) || (o.chainId && !same(j.chainId, o.chainId)))
+    throw new PublishedUnavailable("the market data is for a different launch factory or network");
+}
+
+/** A coin's own file (coins/<token>.json) checked as a reader takes it, before its contents: for the reader's network
+ *  and factories, not hidden (PublishedHidden, its note the message), the coin's own factory one the reader follows,
+ *  this coin, and a publication time. Throws PublishedUnavailable for anything else wrong. Shared by
+ *  createPublishedTrades and anything that starts from a copy of the same file (the hokori.io site's server-rendered
+ *  coin pages), so both refuse exactly the same files. */
+export function checkCoinFile(j: Json, o: CoinFileReader): void {
+  checkServiceFile(j, o);
+  if (j.hidden === true) throw new PublishedHidden(typeof j.note === "string" && j.note ? j.note : "This coin isn't shown on Hokori.");
+  // The coin's own launch factory must be one this reader follows. A coin that doesn't say
+  // is accepted only from a service following nothing beyond the reader's factories.
+  const ownFactory = j.coin?.factory;
+  if (ownFactory !== undefined ? !followsFactory(ownFactory, o) : servedBeyond(j, o))
+    throw new PublishedUnavailable("this coin is from a launch factory this reader doesn't follow");
+  if ((o.factory || o.chainId) && !same(j.coin?.token, o.token)) throw new PublishedUnavailable("the market data is for another coin");
+  if (typeof j.updatedAt !== "number") throw new PublishedUnavailable("the coin's file has no publication time");
+}
+
+/** A checked coin file's own contents as a reader uses them: its trades, its state's block, and its newest minute
+ *  candles (their shape, values and order; null from a service without candles). Throws PublishedUnavailable for any of
+ *  them out of shape. The older candles, in sealed pieces, are read separately. */
+export function coinFileContents(j: Json, adapters?: readonly PrivacyAdapterRef[]): { trades: Trade[]; tail: Candle[] | null } {
+  try {
+    if (!Array.isArray(j.trades)) throw new Error("the coin's file has no trades");
+    const trades = (j.trades as Json[]).map(t => tradeOf(t, adapters));
+    if (j.coinState !== undefined && !Number.isSafeInteger(j.coinState?.atBlock)) throw new Error("the coin's state has no block");
+    if (j.candles === undefined) return { trades, tail: null };
+    const h = j.candles as Json;
+    if (!h || h.interval !== MINUTE || !Array.isArray(h.tail) || (h.index !== null && typeof h.index !== "string")) throw new Error("invalid market data");
+    const tail = (h.tail as unknown[]).map(candleOf);
+    if (tail.some((c, i) => i > 0 && c.time <= tail[i - 1].time)) throw new Error("invalid market data");
+    return { trades, tail };
+  } catch (e) {
+    throw e instanceof PublishedUnavailable ? e : new PublishedUnavailable(short(e));
+  }
+}
+
 /** Everything that identifies a trade and what it showed: two lists of trades are the same only if these all match. */
 const tradeKey = (t: Trade) => [t.block, t.tx, t.venue, t.side, t.trader, t.tokens, t.currency, t.priceAfter, t.time, t.attribution ?? "account"].join("|");
 export const sameTrades = (a: Trade[], b: Trade[]) => a.length === b.length && a.every((t, i) => tradeKey(t) === tradeKey(b[i]));
@@ -261,11 +347,11 @@ export const sameTrades = (a: Trade[], b: Trade[]) => a.length === b.length && a
  *  rewrites every cycle; the coin's file is read only when the index has moved past what this page has.
  *  The two files can be cached separately, so a newer status.json can come with an older coin file. A coin file
  *  published before the one this page holds (by its `updatedAt`, which the service keeps increasing) is ignored and
- *  read again next time, so the page never steps back to older trades (review d7b4264, R3).
+ *  read again next time, so the page never steps back to older trades.
  *  The file also carries the coin's curve and pool state (`coinState`), which the page uses instead of re-reading
- *  the chain (lib/starknet/coin-follow.ts); `state` is undefined for a service from before it was published.
+ *  the chain; `state` is undefined for a service from before it was published.
  *  Since format 4 the file carries only the coin's last trades and newest minute candles; its older candles are in
- *  sealed pieces (indexer/history.ts), read once each and kept, so a long history costs nothing per poll. `candles` is
+ *  sealed pieces, read once each and kept, so a long history costs nothing per poll. `candles` is
  *  null for an older service, whose file has every trade: the page builds the candles from those.
  *  Older history that can't be read (a piece failing or missing) never hides the coin: its trades
  *  and state are taken, the chart keeps the candles it had (on a first read, the newest minutes from the coin's file),
@@ -286,12 +372,9 @@ export function createPublishedTrades(o: { url: string; token: string; factory?:
   // Sealed pieces never change, so each one read and checked is kept, even when the rest of a read fails; `pages` is
   // then cut back to the pieces the index names once the whole history is taken.
   const indexes = new Map<string, string[]>();
-  const identity = (j: Json) => {
-    if (!acceptsFactories(j, o) || (o.chainId && !same(j.chainId, o.chainId)))
-      throw new PublishedUnavailable("the market data is for a different launch factory or network");
-  };
+  const identity = (j: Json) => checkServiceFile(j, o);
   // The first read of each file asks the browser's cache as normal, so it takes the response the coin's page started
-  // early (`<link rel="preload" as="fetch">`, components/crosschain/coin-preload.tsx); later reads revalidate.
+  // early (`<link rel="preload" as="fetch">` on hokori.io's coin pages); later reads revalidate.
   const readBefore = new Set<string>();
   const read = async (path: string) => {
     const first = !readBefore.has(path); readBefore.add(path);
@@ -358,43 +441,32 @@ export function createPublishedTrades(o: { url: string; token: string; factory?:
      *  most recent) coherent part, and the next update tries again. */
     get historyBehind() { return historyBehind; },
     /** Reads what's new. True if the trades or the candles changed in any way: added, removed or replaced (a
-     *  corrected history can keep the same number of trades; review d7b4264, R1). Throws PublishedUnavailable whenever
+     *  corrected history can keep the same number of trades). Throws PublishedUnavailable whenever
      *  the published data can't be used, for any reason (missing, stale, an HTTP error, no connection, a bad file or a
-     *  timeout; review 5325953, N6), and then keeps what it had: the page decides its retry policy. */
+     *  timeout), and then keeps what it had: the page decides its retry policy. */
     async update(_head: number): Promise<boolean> {
       try {
         const status = await read("status.json");
         if (!status) throw new PublishedUnavailable("the market data has no status");
         identity(status);
         // Freshness by the last complete publication, not the service's heartbeat (a failing service still writes
-        // status.json; review 5325953, N7).
+        // status.json).
         if (typeof status.lastSuccessAt !== "number" || fresh(status.lastSuccessAt) === "delayed") throw new PublishedUnavailable("the market data is delayed");
         if (!Number.isSafeInteger(status.indexedBlock) || status.indexedBlock < 0) throw new PublishedUnavailable("invalid market data block");
         if (status.indexedBlock === lastBlock && status.lastSuccessAt === statusAt && !historyBehind) return false;
         const j = await read(`coins/${o.token}.json`);
         if (!j) throw new NotPublished("this coin isn't in the market data yet");
-        identity(j);
-        if (j.hidden === true) throw new PublishedHidden(typeof j.note === "string" && j.note ? j.note : "This coin isn't shown on Hokori.");
-        // The coin's own launch factory must be one this reader follows. A coin that doesn't say
-        // is accepted only from a service following nothing beyond the reader's factories.
-        const ownFactory = j.coin?.factory;
-        if (ownFactory !== undefined ? !followsFactory(ownFactory, o) : servedBeyond(j, o))
-          throw new PublishedUnavailable("this coin is from a launch factory this reader doesn't follow");
-        if ((o.factory || o.chainId) && !same(j.coin?.token, o.token)) throw new PublishedUnavailable("the market data is for another coin");
-        if (typeof j.updatedAt !== "number") throw new PublishedUnavailable("the coin's file has no publication time");
+        checkCoinFile(j, o);
         if (j.updatedAt < publishedAt) return false;   // an older publication than the one held: read again next time
-        const next = (j.trades as Json[]).map(t => tradeOf(t, o.adapters)), tradesChanged = !sameTrades(next, trades);
+        const { trades: next, tail: fileTail } = coinFileContents(j, o.adapters), tradesChanged = !sameTrades(next, trades);
         const nextStateText = j.coinState === undefined ? "" : JSON.stringify(j.coinState);
-        if (j.coinState !== undefined && !Number.isSafeInteger(j.coinState.atBlock)) throw new PublishedUnavailable("the coin's state has no block");
         const nextState = nextStateText === stateText ? state
           : j.coinState === undefined ? undefined : { ...stateFromJson(j.coinState), atBlock: j.coinState.atBlock as number };
         // The candles: sealed pages only when the index changed (and only those not held already), then the tail.
         let nextCandles = candles, nextIndex = index, nextPages = pages, nextSealed = sealed, nextTail = tailText, behind = false;
-        if (j.candles === undefined) nextCandles = null;
+        if (fileTail === null) nextCandles = null;
         else {
-          const h = j.candles as Json;
-          if (h.interval !== MINUTE || !Array.isArray(h.tail) || (h.index !== null && typeof h.index !== "string")) throw new PublishedUnavailable("invalid market data");
-          const tail = (h.tail as unknown[]).map(candleOf);
+          const h = j.candles as Json, tail = fileTail;
           const ordered = (list: Candle[]) => { if (list.some((c, i) => i > 0 && c.time <= list[i - 1].time)) throw new PublishedUnavailable("invalid market data"); return list; };
           if (h.index !== index) {
             try {

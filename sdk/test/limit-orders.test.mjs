@@ -1,4 +1,4 @@
-// Limit orders' prices (sdk/src/limit-orders.ts; plan B2, review spec 1): exact fractions for 18- and 8-decimal
+// Limit orders' prices (sdk/src/limit-orders.ts): exact fractions for 18- and 8-decimal
 // currencies, minimums that achieve the price and are the smallest that do, and the fill fee's place.
 import { test } from "node:test";
 import assert from "node:assert/strict";

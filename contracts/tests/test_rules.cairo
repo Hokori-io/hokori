@@ -27,11 +27,11 @@ const TWO_150: u256 = 0x40000000000000000000000000000000000000;
 /// Currency per trader in the large-number tests: more than any accepted curve can cost (< 2^225 with fees).
 const BIG_FUNDS: u256 = 0x4000000000000000000000000000000000000000000000000000000000; // 2^230
 
-// --- Exits (review R1) ----------------------------------------------------------------------------------------
+// --- Exits ----------------------------------------------------------------------------------------
 
 #[test]
 fn a_minimum_size_buy_can_be_sold_back() {
-    // Review R1: the 1% fee left a minimum buy's proceeds below the old sell minimum.
+    // The 1% fee left a minimum buy's proceeds below the old sell minimum.
     let s = setup_curve(params());
     buy_as(@s, alice(), params().min_trade);
     assert!(try_sell_all(@s, alice()));
@@ -216,11 +216,11 @@ fn a_failed_buy_changes_nothing() {
     check_curve_balances(@s);
 }
 
-// --- Configurations (review R2) --------------------------------------------------------------------------
+// --- Configurations --------------------------------------------------------------------------
 
 #[test]
 fn a_configuration_whose_pool_would_be_empty_is_refused_at_creation() {
-    // Review R2: accepted before, this curve closed and could never graduate.
+    // Accepted before, this curve closed and could never graduate.
     let tiny = CurveParams {
         v0: ONE,
         t0: 3,
@@ -480,7 +480,7 @@ fn last_buy_is_partially_filled_then_the_curve_closes() {
     check_curve_balances(@s);
 }
 
-// --- A plain buy never graduates (review d2684e0 R3) ---------------------------------------------
+// --- A plain buy never graduates ---------------------------------------------
 // A buy that ends up taking the last tokens (others bought first) must still fit the gas its wallet allowed, so it
 // only closes the curve. Hokori's graduation service then graduates it within seconds; anyone else may too.
 
@@ -536,7 +536,7 @@ fn buy_and_graduate_short_of_the_end_reverts() {
     buy_and_graduate_as(@s, alice(), 3 * ONE);
 }
 
-/// Review b37a86c R1: a buy_and_graduate quoted for exactly what's left; someone sells first, so the same call no longer
+/// A buy_and_graduate quoted for exactly what's left; someone sells first, so the same call no longer
 /// closes the curve (as a wallet would estimate it now): it reverts instead of succeeding as a cheap buy. Bought back,
 /// it closes the curve again and graduates. Its estimate can never be the cheap branch while its execution graduates.
 #[test]

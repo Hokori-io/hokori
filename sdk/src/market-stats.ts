@@ -17,7 +17,7 @@ export type CoinStats = {
 };
 
 /** `priceNow`: the current price when known apart from the trades (a pool's price, for a coin whose recent pool trades
- *  are missing). `partial`: the trades are incomplete (review b37a86c R5): the market cap uses the latest known price,
+ *  are missing). `partial`: the trades are incomplete: the market cap uses the latest known price,
  *  and the figures that need every trade (24 h change and volume, all-time high and low, the count) are flagged. */
 export function coinStats(o: { startPrice: number; supply: number; trades: MarketTrade[]; now: number; hours?: number; priceNow?: number; partial?: boolean;
   /** The currency's decimals, for the volumes (18, STRK's, unless the coin's factory says otherwise). */

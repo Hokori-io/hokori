@@ -134,7 +134,7 @@ test("fee splits: protocol first, payees by share, the last takes the remainder;
   assert.equal(s.payees[0], 665_072n);                      // floor(950_103 * 0.7)
   assert.equal(s.payees[1], 950_103n - 665_072n);
   assert.equal(s.protocol + s.payees[0] + s.payees[1], 1_000_003n);
-  // The reviewer's 11 + 11 case (REVIEW-RESPONSE-2026-10-12, F2): split separately, not as 22.
+  // An 11 + 11 case: split separately, not as 22.
   const two = splitDeposits([11n, 11n], 0n, [7000n, 3000n]);
   assert.deepEqual(two.payees, [14n, 8n]);
   const r = rng(3);
@@ -220,7 +220,7 @@ test("Ekubo pool trades: the same on either side, fee rounded up, and a round tr
 });
 
 test("17f1a14 V5: token0 input rounds as the deployed Core does: v4.0.1 floors first, v5.0.2 is exact", () => {
-  // v4 (Sepolia): captured from the independent review's translation of v4.0.1's next_sqrt_ratio_from_amount0.
+  // v4 (Sepolia): captured from a translation of v4.0.1's next_sqrt_ratio_from_amount0.
   const v4 = ekuboPool({ ...POOL_STATE.token1, fee: FEE, core: "v4" });
   for (const [amount, expected] of [[ONE, 2968319268022783587168n], [1000n * ONE, 2925957111612001291236965n],
     [50000n * ONE, 86057562106235332199437915n]]) {

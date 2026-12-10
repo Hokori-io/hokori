@@ -34,7 +34,7 @@ export type MarketCoin = {
   /** From the service with moderation on: "pending" while a new coin's picture awaits its content check (its file carries
    *  no picture meanwhile), "shown" once decided. Absent with moderation off or from the chain. */
   moderation?: "shown" | "pending";
-  /** Reading the chain itself: some of its pool trades weren't read (review b37a86c R5). */
+  /** Reading the chain itself: some of its pool trades weren't read. */
   historyPartial?: boolean;
   /** For such a coin, its pool's current price (currency per token), read from Ekubo Core. */
   poolPrice?: number;

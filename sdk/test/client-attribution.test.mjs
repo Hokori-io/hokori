@@ -75,7 +75,9 @@ test("from the market-data service: a trade published without attribution by a p
   const MARKET = {
     chainId: NETWORKS.mainnet.chainId, factories: [FACTORY], updatedAt: Date.now(), params: { startPrice: 1e-8, supply: 1e9, t0: String(P.t0), curveTokens: String(P.curve_tokens) },
     coins: [{ token: TOKEN, curve: CURVE, creator: hex(0xc0), index: 0, name: "Test", symbol: "TST", metadataUri: "ar://fixture", metadataSha256: "0x0", devTokens: "0", launchFee: "0",
-      launchBlock: 90, launchTime: 1, pool: null, curveT: null, stats: {}, spark: [], factory: FACTORY }],
+      // Figures as the service publishes them (a coin with figures out of shape is left out: data-feed.ts statsFromJson).
+      launchBlock: 90, launchTime: 1, pool: null, curveT: null, spark: [], factory: FACTORY,
+      stats: { mcap: 10, ath: 10, atl: 10, volume24h: 0, volumeBars: [], lastTrade: 2, trades: 2, change24h: null } }],
     recent: [{ token: TOKEN, trade: { time: 2, block: 100, tx: TX, venue: "curve", side: "buy", trader: PRIVACY.address, tokens: String(1000n * E), currency: String(E), priceAfter: 1e-8 } },
       { token: TOKEN, trade: { time: 1, block: 99, tx: "0x121", venue: "curve", side: "buy", trader: BOB, tokens: String(1000n * E), currency: String(E), priceAfter: 1e-8 } }],
   };

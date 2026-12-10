@@ -107,8 +107,9 @@ export function createHokori(o: { network: NetworkName | HokoriNetwork; provider
     homes.set(key(token), c.factory);
     return c;
   };
-  // Every chain read goes through the network check, including the settings cache and the market feed (review
-  // 2026-10-16: market() and marketParams() bypassed it, so a wrong-chain provider returned an empty market, no error).
+  // Every chain read goes through the network check, including the settings cache and the market feed
+  // (market() and marketParams() bypassed it, so a wrong-chain provider returned an empty market,
+  // no error).
   const settingsOf = (address: string) => {
     const k = key(address);
     let s = settings.get(k);

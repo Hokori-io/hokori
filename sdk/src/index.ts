@@ -8,6 +8,7 @@ export * from "./fees.ts";
 export * from "./address.ts";
 export * from "./ekubo.ts";
 export * from "./calls.ts";
+export * from "./swap.ts";
 export * from "./events.ts";
 export * from "./trades.ts";
 export * from "./protected.ts";

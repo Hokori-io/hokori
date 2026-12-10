@@ -82,7 +82,7 @@ fn launch_creates_the_coin_its_curve_and_its_payee_list() {
 
 #[test]
 fn the_full_payee_list_is_in_the_events() {
-    // Review F3: an indexer can rebuild every coin's payees and shares from events alone.
+    // An indexer can rebuild every coin's payees and shares from events alone.
     let s = setup_factory(0);
     let mut spy = spy_events();
     let l = launch_as(@s, alice(), array![payee(), bob()], array![7_000, 3_000], 0, 0);
@@ -110,7 +110,7 @@ fn the_full_payee_list_is_in_the_events() {
         );
 }
 
-// --- Metadata commitment (review F1) ----------------------------------------------------------------------
+// --- Metadata commitment ----------------------------------------------------------------------
 
 #[test]
 #[should_panic(expected: 'factory: metadata uri')]
@@ -140,7 +140,7 @@ fn metadata_without_a_content_hash_is_refused() {
     launch_with_metadata(@s, meta_uri(), 0);
 }
 
-/// The raw CIDv1 of the sample metadata bytes (scripts/metadata_commitment.py ipfs_raw_cid): its digest is
+/// The raw CIDv1 of the sample metadata bytes (multihash sha2-256 of the raw bytes): its digest is
 /// META_SHA256.
 fn raw_cid_uri() -> ByteArray {
     "ipfs://bafkreihiydibr3sttswwjbl3lcyom3n7adahdnmjhiz5e3msiczcy2fxum"
@@ -164,7 +164,7 @@ fn a_well_formed_cid_of_other_bytes_is_refused() {
 #[test]
 #[feature("safe_dispatcher")]
 fn malformed_content_identifiers_are_refused() {
-    // Review V1 (fixes review): the old check accepted any 46-100 alphanumeric characters after ipfs://.
+    // The old check accepted any 46-100 alphanumeric characters after ipfs://.
     let s = setup_factory(0);
     let safe = ILaunchFactorySafeDispatcher { contract_address: s.factory.contract_address };
     let bad: Array<ByteArray> = array![
@@ -272,7 +272,7 @@ fn a_dev_buy_over_the_cap_leaves_nothing_behind_and_a_cap_over_100_percent_is_re
 
 #[test]
 fn deposits_are_rounded_one_at_a_time() {
-    // Review F2's case: two deposits of 11 give the protocol 0 + 0, while splitting 22 at once would give 1.
+    // Two deposits of 11 give the protocol 0 + 0, while splitting 22 at once would give 1.
     let currency = deploy_token("Stark stand-in", "STRK", 1_000 * ONE, starknet::get_contract_address());
     let vault = deploy_vault(currency.contract_address, 499);
     let coin = addr('coin');
@@ -302,7 +302,7 @@ fn each_launch_gets_its_own_coin_and_curve() {
 
 #[test]
 fn a_factory_with_settings_that_could_not_graduate_is_refused() {
-    // Review R2: the factory's own reserve formula gave x_reserve = 1 for this shape, yet graduation would
+    // The factory's own reserve formula gave x_reserve = 1 for this shape, yet graduation would
     // seed zero tokens. The factory now runs the curve's checks when it is deployed.
     let tiny = CurveParams {
         v0: ONE,
